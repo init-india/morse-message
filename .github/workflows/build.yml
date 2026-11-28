@@ -35,6 +35,20 @@ jobs:
       - name: Build F-Droid release variant (as F-Droid will)
         run: ./gradlew assembleFdroidRelease --stacktrace
 
+      # Proves that no tracker or proprietary library ends up inside the app. F-Droid's scanner
+      # also looks at the build tools (Android Gradle Plugin), which are not part of the APK.
+      - name: Check app dependencies for trackers
+        run: |
+          for cfg in fdroidReleaseRuntimeClasspath playReleaseRuntimeClasspath; do
+            ./gradlew -q :app:dependencies --configuration "$cfg" > "deps-$cfg.txt"
+            if grep -iE "opencensus|firebase|com\.google\.android\.gms|crashlytics|com\.google\.android\.play" "deps-$cfg.txt"; then
+              echo "::error::Tracker or proprietary library in $cfg"; exit 1
+            fi
+            echo "$cfg: no tracker or proprietary libraries ($(grep -c -- '--- ' "deps-$cfg.txt") entries checked)"
+          done
+          echo "--- Where opencensus comes from (build tools only):"
+          ./gradlew -q buildEnvironment | grep -iE "opencensus|com.android.tools.build:gradle:" | head -20 || true
+
       - name: Collect APKs
         run: |
           VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
